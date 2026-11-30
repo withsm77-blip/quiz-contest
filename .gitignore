@@ -1,0 +1,34 @@
+# 의존성·빌드 결과
+node_modules/
+.next/
+out/
+build/
+dist/
+.vercel/
+*.tsbuildinfo
+next-env.d.ts
+
+# 환경 변수(키·비밀번호는 절대 커밋하지 않음: 공고 2.7.1항, 3.2절 3번)
+.env
+.env.*
+!.env.example
+
+# 클로드 대화 기록(커밋 금지: 공고 4.1절 6번)
+session-export-*.zip
+*_대화기록.zip
+
+# 제출용 산출물
+*_저장소.zip
+제출용/
+
+# Playwright·시험 결과
+playwright-report/
+test-results/
+.playwright-mcp/
+
+# 로컬 설정
+.claude/settings.local.json
+.DS_Store
+Thumbs.db
+npm-debug.log*
+yarn-error.log*

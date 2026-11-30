@@ -8,7 +8,9 @@
 
 ## 기술 구성
 
-- Next.js(App Router) + Vercel 배포, Supabase(Postgres, Auth, RLS)
+- Next.js 16(App Router, `src/` 폴더) + Tailwind CSS 4 + TypeScript, Vercel 배포, Supabase(Postgres, Auth, RLS)
+  - Next.js 16은 예전 버전과 API가 다를 수 있다. 코드를 쓰기 전에 `AGENTS.md`의 안내대로 `node_modules/next/dist/docs/`의 문서를 확인한다.
+  - 구글 폰트(next/font/google)는 쓰지 않는다(시스템 글꼴 사용).
 - 로그인: 깃허브 OAuth + 채점용 이메일·비밀번호 로그인
 - AI 문항 초안: 오픈라우터를 **서버에서만** 호출, 실패하면 `result`에 「실패」와 손으로 넣는 칸 안내
 - 테이블 이름은 모두 `qz_`로 시작하고, 공고 2.7.3항의 테이블·열 이름을 그대로 쓴다. `qz_profiles.role`은 옮기지 않는다.

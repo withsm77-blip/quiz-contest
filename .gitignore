@@ -26,6 +26,12 @@ playwright-report/
 test-results/
 .playwright-mcp/
 
+# 기타
+coverage/
+.pnp
+.pnp.*
+*.pem
+
 # 로컬 설정
 .claude/settings.local.json
 .DS_Store

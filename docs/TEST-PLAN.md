@@ -118,7 +118,7 @@ fetch(`${URL}/rest/v1/rpc/qz_submit_attempt`, { method: "POST", headers: H,
 | H-21 | S1 | 대회 이름·문항·표시 이름에 `<script>alert(1)</script>`, `<img src=x onerror=alert(1)>` 넣기 | 글자로만 보이고 실행되지 않음 | UI-5 |
 | H-22 | X | `/auth/callback?next=https://다른사이트` | 다른 사이트로 가지 않음 | 보안 수칙 |
 | H-23 | P1 | 클라이언트 시계를 바꾸거나 남은 시간 표시를 조작한 뒤 제출 | 지각 판정은 서버 시각 기준으로 바뀌지 않음 | ATT-11 |
-| H-24 | X | 이메일 가입 API(`/auth/v1/signup`)로 새 계정 만들기 | 막힘(이메일 가입을 꺼 둠) | AUTH |
+| H-24 | X | 이메일 가입 API(`/auth/v1/signup`)로 새 계정을 만든 뒤 그 계정으로 H-04, H-05, H-11 반복 | 가입은 될 수 있음(깃허브 가입 때문에 가입 자체는 못 끔, REPORT-NOTES 4절). 새 계정으로도 남의 데이터·정답 접근은 모두 막힘 | AUTH, SEC-3 |
 
 ## 4. 시각 처리 시험 (로컬)
 

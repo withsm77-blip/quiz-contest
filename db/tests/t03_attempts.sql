@@ -62,6 +62,7 @@ begin
   a2 := public.qz_start_attempt(c);
   select m.questions into j from public.qz_my_attempt(c) m;
   o2 := (select string_agg(x->>'body' || ':' || (select string_agg(y->>'no', '') from jsonb_array_elements(x->'choices') y), ',') from jsonb_array_elements(j) x);
+  -- 주의: A09는 응시자끼리만 비교한다. 한 응시 안에서 문항별로 섞였는지는 t04_choice_shuffle.sql이 검사한다(006의 버그를 이 줄이 놓쳤음).
   r := array_append(r, 'A09 P1과 P2의 문항·선택지 순서(ATT-5): ' || case when o1 = o2 then '같음 (우연일 확률 매우 낮음, 다시 실행해 볼 것)' else '다름 (기대 다름)' end);
   r := array_append(r, '    P1 순서: ' || o1);
   r := array_append(r, '    P2 순서: ' || o2);

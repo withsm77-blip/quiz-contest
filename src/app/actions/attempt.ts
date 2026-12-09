@@ -1,6 +1,5 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { blockedMessage } from "@/lib/result";
 import { createClient } from "@/lib/supabase/server";
 
@@ -33,7 +32,10 @@ export async function submitAnswers(_prev: string | null, formData: FormData): P
   }
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("qz_submit_attempt", { p_attempt: attemptId, p_responses: responses });
-  revalidatePath(`/contests/${contestId}`);
+  // revalidatePath를 부르지 않는다. 부르면 지금 보고 있는 응시 화면이 서버에서 다시 그려지면서
+  // 「응시 완료」 화면으로 바뀌고, 방금 받은 result(「제출…」)가 사라진다(사례 2, 공고 3.1.1항 ③).
+  // 다른 화면은 캐시를 쓰지 않으므로(next.config.ts) 이동할 때 새로 그려진다.
+  void contestId;
   if (error) return blockedMessage(error);
   const row = Array.isArray(data) ? data[0] : null;
   return (row?.result as string) ?? "막힘: 제출 결과를 확인하지 못했습니다";

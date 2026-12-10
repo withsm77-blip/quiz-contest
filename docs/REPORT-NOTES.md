@@ -80,3 +80,56 @@ fetch("https://프로젝트ID.supabase.co/rest/v1/qz_questions?select=body,corre
 - 그래서 이메일 가입 API는 열려 있다. 다만 이렇게 만든 계정도 깃허브로 새로 가입한 사람과 똑같이 역할을 한 번 고르는 일반 사용자일 뿐이다. 남의 데이터나 정답에 접근하는 권한은 생기지 않는다(함수가 본인 것만 허용).
 - 확인할 것: 배포 뒤 H-24를 「가입은 되지만 새 계정으로도 남의 데이터·정답에 접근할 수 없음」으로 바꿔 시험한다.
 
+---
+
+## 5. 깃허브 로그인을 설정한 과정 (공고 3.3절 7번)
+
+(2026-12-01, 캡처는 `report/evidence/github-*.png`)
+
+1. 깃허브 Settings → Developer settings → OAuth Apps → New OAuth App
+   - Application name `quiz-contest`, Homepage URL `http://localhost:3000`(배포 뒤 Vercel 주소로 변경 예정)
+   - Redirect URI `https://uzvhewibxujrngrvxggb.supabase.co/auth/v1/callback` (깃허브 화면에서는 예전 이름 「Authorization callback URL」이 「Redirect URIs」로 바뀌어 있었음)
+   - 「Allow wildcard matching」은 끔: 켜면 비슷한 다른 주소로도 로그인 결과가 전달될 수 있어서. 쓰는 주소는 Supabase 하나뿐
+2. Client ID 복사, Client secret 생성. secret은 Supabase 대시보드에만 넣고 저장소·대화에는 남기지 않음
+3. Supabase → Authentication → Sign In / Providers → GitHub 켜고 Client ID·Secret 저장
+4. Supabase → Authentication → URL Configuration: Site URL `http://localhost:3000`, Redirect URLs `http://localhost:3000/**`
+5. 앱 코드: `src/app/actions/auth.ts`의 `loginWithGithub`가 `/auth/callback`으로 돌아오게 요청하고, `src/app/auth/callback/route.ts`가 코드를 세션으로 바꾼다. 돌아갈 주소는 요청에서 받지 않는다(열린 리디렉트 방지)
+
+### 겪은 문제와 해결
+- 증상: 깃허브에서 Authorize를 누르고 돌아오면 앱에 「막힘: 깃허브 로그인에 실패했습니다」가 나옴(2026-12-01 21:33~21:36 KST, 7회)
+- 원인 확인: Supabase MCP `query_logs`로 auth_logs를 조회 → `oauth2: "incorrect_client_credentials" "The client_id and/or client_secret passed are incorrect."`, `500: Unable to exchange external code`
+- 해석: 깃허브 승인은 됐지만, Supabase가 승인 코드를 깃허브에 보내 확정하는 단계에서 Supabase에 넣은 Client ID/Secret이 깃허브의 값과 달라 거절됨. 앱 코드 문제가 아님
+- 해결: 깃허브에서 새 secret을 만들고, Supabase의 Client ID·Secret 칸을 비운 뒤 다시 붙여 넣음
+- 확인: 깃허브로 로그인 → 역할 정하기(표시 이름 「시험용깃허브」, 응시자) → Supabase MCP 조회 결과 `provider=github, display_name=시험용깃허브, role=player` (2026-12-01 21:58 KST)
+- 배운 점: 「로그인 실패」라는 화면 문구만으로는 원인을 알 수 없었다. 서버 쪽 기록(auth_logs)을 직접 봐야 원인이 앱인지 설정인지 가릴 수 있었다.
+- 표시 이름: 깃허브 프로필의 실명이 자동으로 채워졌기 때문에 별명으로 바꿨다(공고 3.2절 4번)
+
+### 배포 뒤 할 일
+- 깃허브 OAuth 앱의 Homepage URL을 Vercel 주소로 바꾸기
+- Supabase URL Configuration의 Site URL을 Vercel 주소로 바꾸고, Redirect URLs에 `https://(배포 주소)/**` 추가
+- 배포 주소에서 깃허브 로그인 → 배포 주소로 돌아오는지 확인(공고 2.6.2항 「인증 뒤 이 앱의 배포 주소로 복귀」)
+
+---
+
+## 6. 리뷰어 에이전트 검토와 처리 (공고 3.3절 3번)
+
+(2026-12-11 02:0x KST, `.claude/agents/reviewer.md` 기준, 대상: 판 `1833e65`의 src/와 db/schema.sql)
+
+### 서브에이전트와 스킬을 구별한 원칙
+- **서브에이전트**(`reviewer`, `tester`): 판단이 필요한 일을 새 맥락에서 독립적으로 맡김. 코드를 만든 클로드와 다른 맥락에서 보게 해서, 만든 쪽의 「됐다」는 보고를 그대로 믿지 않게 함. 결과는 「지적」일 뿐이고, 받아들이기 전에 반드시 직접 재현함.
+- **스킬**(`rls-check`, `testid-check`): 매번 같은 절차로 반복하는 점검(정해진 SQL 조회, 정해진 표지 점검 코드). 판단보다 절차가 중요한 일.
+- **커스텀 명령어**(`/evidence`): 틀린 곳을 찾았을 때 증거를 남기는 순서를 빠뜨리지 않게 하는 안내.
+
+### 리뷰어 지적과 처리
+
+| 번호 | 지적(심각도) | 직접 확인 | 처리 | 근거 |
+|---|---|---|---|---|
+| 1 | 승인한 뒤 자료를 바꾸면 근거 규칙이 깨짐(중간) | `t05` 재현: 자료를 비운 뒤에도 승인 문항 5개 그대로, 화면 경고 0개 | **받아들임 → 수정** | 공고 2.5절 3번 위반이 실제로 재현됨 |
+| 2 | 줄바꿈·탭·전각 공백만 든 칸이 「비어 있지 않음」 통과(중간) | `t05` 재현: 기준 `\n`, 근거 `\n`, 출처 `\t`, 중복 선택지 「한라산」/「한라산+전각공백」인 문항이 승인됨. 근거 「.」 한 글자도 승인됨 | **받아들임 → 수정** | 공고 2.5절 3번 네 조건을 모두 피함 |
+| 3 | 응시자에게 섞기 전 선택지 번호가 전달됨(낮음) | (코드에서 `no` 필드 확인) | 이번에는 고치지 않음 | 정답 자체는 새지 않음. 섞기의 목적(화면 순서로 답을 공유하기 어렵게)은 화면 순서로 달성됨. 마감까지 남은 시간에 응시 화면 전체를 바꾸는 위험이 더 큼. 보고서의 「해결하지 못한 문제」에 적음 |
+| 4 | `[0:3]` 같은 배열로 선택지 번호 범위를 바꿀 수 있음(낮음) | `t05` 재현: 저장·승인됨, `choices[4]=NULL` | **받아들임 → 수정** | 2번 수정과 같은 함수라 함께 고침 |
+| 5 | 시작한 대회에서도 AI를 먼저 부름(낮음) | 코드 확인 | **받아들임 → 수정** | AI 부르기 전에 시작 여부를 확인하도록 순서만 바꾸면 됨 |
+| 6 | 여러 계정으로 점수를 이용한 정답 추정(참고) | — | 받아들이지 않음 | 공고 2.3절 2번이 제출 직후 점수 공개를 요구함. 규칙 자체의 한계 |
+| 7 | 문서와 코드 불일치(낮음) | 확인 | 문서만 고침 | PRD D-4 문구, DESIGN 4.2, next.config.ts 주석 |
+| 8 | 문항 글에 「정답」 등이 있으면 공개 전 금지어 검사에 걸릴 수 있음(낮음) | — | 고치지 않음 | 앱이 직접 쓰는 글에는 금지어가 없음. 출제자가 넣은 글을 바꾸면 안 됨 |
+

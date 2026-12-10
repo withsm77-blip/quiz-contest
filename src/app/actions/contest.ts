@@ -80,6 +80,8 @@ export async function setterFormAction(_prev: string | null, formData: FormData)
     const { data: rows, error } = await supabase.rpc("qz_get_contest", { p_contest: contestId });
     const contest = Array.isArray(rows) ? rows[0] : null;
     if (error || !contest?.is_owner) return "막힘: 내 대회가 아닙니다";
+    // 시작한 대회에서는 AI를 부르기 전에 막는다(어차피 저장이 막히므로 AI 호출 비용만 낭비됨, 리뷰어 지적 5)
+    if (new Date(contest.server_now) >= new Date(contest.starts_at)) return "막힘: 시작한 대회는 고칠 수 없습니다";
     try {
       const drafts = await generateDrafts(contest.source_text ?? "");
       let saved = 0;

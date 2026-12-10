@@ -47,7 +47,7 @@ flowchart LR
 
 ### 1.3 Next.js 설정
 
-- `next.config.ts`의 `cacheComponents`와 `partialPrefetching`을 **끈다.**
+- `next.config.ts`에서 `cacheComponents`와 `partialPrefetching`을 **켜지 않는다**(Next.js 16의 기본값이 꺼짐).
   - 까닭: 이 앱의 거의 모든 화면은 로그인 사용자와 현재 시각에 따라 달라진다. 캐시된 화면이 다른 사용자에게 보이면 정답이나 남의 데이터가 샐 수 있다.
   - 모든 페이지를 요청할 때마다 서버에서 새로 만든다.
 - Supabase 연결은 `@supabase/ssr`로 쿠키 세션을 쓴다. Next.js 16에서는 `middleware.ts` 대신 `src/proxy.ts`에서 세션을 갱신한다.
@@ -235,7 +235,7 @@ flowchart TD
 | 공통 머리글·바닥글 | `logout`(로그인 시), `build-sha`, `submitter` |
 | `/` 첫 화면 | `login-email`, `login-password`, `login-submit`, `login-github`(로그아웃 상태), `contest-link`(대회마다), `contest-new`(출제자) |
 | `/contests/new` | `contest-title`, `contest-starts`, `contest-ends`, `contest-save`, `result` |
-| `/contests/[id]` 출제자(내 대회) | 시각 수정 칸(시작 전, `contest-starts`·`contest-ends`·`contest-save`), `source-text`, `source-save`, `ai-draft`, `question-body`, `question-choice-1~4`, `question-correct`, `question-criterion`, `question-evidence`, `question-evidence-source`, `question-save`, 초안마다 `question-approve`, 「응시 목록」 링크, `leaderboard-link`, `result` |
+| `/contests/[id]` 출제자(내 대회) | 시각 수정 칸(시작 전, 표지 없음: 대회 개최 화면의 표지와 겹치지 않게 함), `source-text`, `source-save`, `ai-draft`, `question-body`, `question-choice-1~4`, `question-correct`, `question-criterion`, `question-evidence`, `question-evidence-source`, `question-save`, 초안마다 `question-approve`, 「응시 목록」 링크, `leaderboard-link`, `result` |
 | `/contests/[id]` 응시 가능한 사용자 | `start-attempt`(응시 전에만), 이어 풀기 링크(**표지 없음**), `my-answers-link`(제출 후), `leaderboard-link`, `result` |
 | `/contests/[id]` 외부인 | 대회 정보, `leaderboard-link` |
 | `/contests/[id]/attempt` | `attempt-question`(보이는 순서), 문항마다 `answer-choice` 4개, 이탈 횟수 안내, 남은 시간, `submit-answers`, `result` |

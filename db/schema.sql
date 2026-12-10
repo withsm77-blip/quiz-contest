@@ -1,11 +1,11 @@
 -- db/schema.sql : 마감 판의 DB 정의 (공고 2.7.2항)
 -- 대상: Supabase 프로젝트 uzvhewibxujrngrvxggb 의 public 스키마에서 qz_ 로 시작하는 객체 전부
--- 만든 방법(2026-12-11, Supabase MCP):
+-- 만든 방법(2026-12-11, Supabase MCP, 마이그레이션 008 적용 뒤):
 --   1) 테이블·제약·인덱스·RLS·정책·테이블 권한·트리거·함수 권한을 시스템 카탈로그에서 조회해 SQL로 내보냄
 --      (pg_attribute, pg_constraint, pg_get_indexdef, pg_class.relrowsecurity, pg_policies,
 --       information_schema.role_table_grants, pg_get_triggerdef, has_function_privilege)
---   2) 함수 38개는 본문이 길어 db/migrations/의 최신 정의를 모았고, DB의 실제 본문(pg_proc.prosrc)과
---      md5로 하나씩 대조해 38개 모두 같음을 확인함(다른 것 0, DB에만 있는 것 0)
+--   2) 함수 39개는 본문이 길어 db/migrations/의 최신 정의(001~008)를 모았고, DB의 실제 본문(pg_proc.prosrc)과
+--      md5로 하나씩 대조해 39개 모두 같음을 확인함(다른 것 0, DB에만 있는 것 0). 008 적용 뒤 다시 내보냄
 -- 정책(policy): 0개. 일부러 만들지 않았다. RLS가 켜져 있고 정책이 없으면 모든 행이 거절된다.
 --   데이터 접근은 아래 SECURITY DEFINER 함수로만 한다(docs/DESIGN.md 1.1절).
 -- anon·authenticated의 qz_ 테이블 직접 권한: 0건(조회로 확인).
@@ -110,8 +110,14 @@ create index qz_contests_setter_idx on public.qz_contests using btree (setter_id
 create index qz_contests_starts_idx on public.qz_contests using btree (starts_at);
 create index qz_questions_contest_idx on public.qz_questions using btree (contest_id);
 
--- ═══════════════════════════════ 3. 함수 (38개) ═══════════════════════════════
--- 모두 SET search_path = '' (트리거 함수 6개는 SECURITY INVOKER, 나머지 32개는 SECURITY DEFINER)
+-- ═══════════════════════════════ 3. 함수 (39개) ═══════════════════════════════
+-- 모두 SET search_path = ''. SECURITY DEFINER 32개, SECURITY INVOKER 7개(트리거 함수 6개, qz_norm)
+-- qz_norm은 다른 함수가 쓰므로 맨 앞에 둔다.
+
+create or replace function public.qz_norm(p text)
+returns text language sql immutable set search_path = '' as $$
+  select regexp_replace(coalesce(p, ''), '^[\s 　​﻿]+|[\s 　​﻿]+$', '', 'g');
+$$;
 
 create or replace function public.qz_trg_profiles_guard()
 returns trigger language plpgsql set search_path = '' as $$
@@ -361,17 +367,24 @@ begin
     raise exception '막힘: 자료는 20000자까지입니다';
   end if;
   update public.qz_contests set source_text = coalesce(p_text, '') where id = p_contest;
+  update public.qz_questions q set approved = false
+   where q.contest_id = p_contest and q.approved
+     and public.qz_question_problem(q.id) is not null;
 end $$;
 
 create or replace function public.qz_check_question_input(
   p_body text, p_choices text[], p_correct int, p_origin text)
 returns void language plpgsql immutable security definer set search_path = '' as $$
 begin
-  if char_length(btrim(coalesce(p_body, ''))) < 1 or char_length(p_body) > 1000 then
+  if char_length(public.qz_norm(p_body)) < 1 or char_length(p_body) > 1000 then
     raise exception '막힘: 문항 본문은 1~1000자여야 합니다';
   end if;
-  if p_choices is null or array_ndims(p_choices) <> 1 or cardinality(p_choices) <> 4 then
-    raise exception '막힘: 선택지는 4개여야 합니다';
+  if p_choices is null or array_ndims(p_choices) <> 1 or cardinality(p_choices) <> 4
+     or array_lower(p_choices, 1) <> 1 then
+    raise exception '막힘: 선택지는 1번부터 4번까지 4개여야 합니다';
+  end if;
+  if exists (select 1 from unnest(p_choices) x where char_length(coalesce(x, '')) > 200) then
+    raise exception '막힘: 선택지는 하나에 200자까지입니다';
   end if;
   if p_correct is null or p_correct not between 1 and 4 then
     raise exception '막힘: 정답은 1~4 가운데 하나여야 합니다';
@@ -383,32 +396,37 @@ end $$;
 
 create or replace function public.qz_question_problem(p_question uuid)
 returns text language plpgsql stable security definer set search_path = '' as $$
-declare q public.qz_questions; v_source text; v_problems text[] := '{}';
+declare q public.qz_questions; v_source text; v_ev text; v_problems text[] := '{}';
 begin
   select * into q from public.qz_questions where id = p_question;
   if not found then return '문항이 없습니다'; end if;
   select c.source_text into v_source from public.qz_contests c where c.id = q.contest_id;
+  v_ev := public.qz_norm(q.evidence);
 
   -- Q-5a: 최상급 표현(본문 또는 선택지)이 있으면 판단 기준 필요
   if (q.body ~ '(가장|최초|최고|제일|최대|최소)'
       or exists (select 1 from unnest(q.choices) x where x ~ '(가장|최초|최고|제일|최대|최소)'))
-     and btrim(q.criterion) = '' then
+     and public.qz_norm(q.criterion) = '' then
     v_problems := array_append(v_problems, '최상급 표현이 있어 판단 기준이 필요합니다');
   end if;
-  -- Q-5b: 근거 문장이 자료에 그대로 있어야 함 (앞뒤 공백만 무시, D-5)
-  if btrim(q.evidence) = '' then
+  -- Q-5b: 근거 문장이 자료에 그대로 있어야 함 (앞뒤 공백 문자만 무시, D-5)
+  if v_ev = '' then
     v_problems := array_append(v_problems, '근거 문장이 비어 있습니다');
-  elsif strpos(coalesce(v_source, ''), btrim(q.evidence)) = 0 then
+  elsif char_length(v_ev) < 5 then
+    v_problems := array_append(v_problems, '근거 문장이 너무 짧습니다(공백을 빼고 5자 이상)');
+  elsif strpos(coalesce(v_source, ''), v_ev) = 0 then
     v_problems := array_append(v_problems, '근거 문장이 대회의 자료에 그대로 있지 않습니다');
   end if;
   -- Q-5c: 근거의 출처 필요
-  if btrim(q.evidence_source) = '' then
+  if public.qz_norm(q.evidence_source) = '' then
     v_problems := array_append(v_problems, '근거의 출처가 비어 있습니다');
   end if;
-  -- Q-5d: 선택지 4개가 모두 비어 있지 않고 서로 달라야 함 (앞뒤 공백 무시)
-  if exists (select 1 from unnest(q.choices) x where btrim(coalesce(x, '')) = '') then
+  -- Q-5d: 선택지 4개(1~4번)가 모두 비어 있지 않고 서로 달라야 함 (앞뒤 공백 문자 무시)
+  if array_lower(q.choices, 1) <> 1 or cardinality(q.choices) <> 4 then
+    v_problems := array_append(v_problems, '선택지는 1번부터 4번까지 4개여야 합니다');
+  elsif exists (select 1 from unnest(q.choices) x where public.qz_norm(x) = '') then
     v_problems := array_append(v_problems, '비어 있는 선택지가 있습니다');
-  elsif (select count(distinct btrim(x)) from unnest(q.choices) x) <> 4 then
+  elsif (select count(distinct public.qz_norm(x)) from unnest(q.choices) x) <> 4 then
     v_problems := array_append(v_problems, '선택지 4개가 서로 달라야 합니다');
   end if;
 
@@ -441,7 +459,7 @@ begin
   return query
     select q.id, q.body, q.choices, q.correct_choice, q.approved,
            q.criterion, q.evidence, q.evidence_source, q.origin, q.created_at,
-           case when q.approved then null else public.qz_question_problem(q.id) end
+           public.qz_question_problem(q.id)
       from public.qz_questions q
      where q.contest_id = p_contest
      order by q.approved desc, q.created_at;
@@ -785,6 +803,7 @@ revoke all on function public.qz_my_answers(uuid) from public, anon, authenticat
 revoke all on function public.qz_my_attempt(uuid) from public, anon, authenticated;
 revoke all on function public.qz_my_profile() from public, anon, authenticated;
 revoke all on function public.qz_my_role() from public, anon, authenticated;
+revoke all on function public.qz_norm(text) from public, anon, authenticated;
 revoke all on function public.qz_put_response(uuid,uuid,integer) from public, anon, authenticated;
 revoke all on function public.qz_question_problem(uuid) from public, anon, authenticated;
 revoke all on function public.qz_record_leave(uuid) from public, anon, authenticated;
